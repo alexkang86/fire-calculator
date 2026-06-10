@@ -255,6 +255,15 @@ const eok = n=>{
 const rawNum = id=>parseFloat(String(document.getElementById(id).value).replace(/,/g,''))||0;
 const isOn = key=>{const c=document.querySelector(`.fchk[data-for="${key}"]`);return !c||c.checked};
 
+/* 모바일 숫자 키패드: 정수 필드=numeric, 소수 필드=decimal */
+const DEC_FIELDS=['saveGrowth','ret','vol','infl','incomeVol','taxRate'];
+['age','retireAge','endAge','current','spend','health','pension','pensionAge','target','trials',...DEC_FIELDS]
+  .forEach(id=>{const el=document.getElementById(id);if(!el)return;
+    el.setAttribute('inputmode',DEC_FIELDS.includes(id)?'decimal':'numeric');
+    if(!DEC_FIELDS.includes(id))el.setAttribute('pattern','[0-9]*');
+    el.setAttribute('autocomplete','off');
+  });
+
 /* 콤마 입력 */
 function commafy(el){el.addEventListener('input',()=>{const raw=el.value.replace(/[^\d]/g,'');el.value=raw?parseInt(raw,10).toLocaleString('ko-KR'):'';schedule();});}
 ['current','spend','health','pension'].forEach(id=>commafy(document.getElementById(id)));
@@ -279,8 +288,8 @@ function renderIncomeRows(){
         <button class="irow-del" title="삭제">×</button>
       </div>
       <div class="irow-bot">
-        <input class="irow-from r-from" value="${r.from}">~<input class="irow-to r-to" value="${r.to}">세
-        <input class="irow-amt r-amt" value="${r.amt.toLocaleString('ko-KR')}">원/월
+        <input class="irow-from r-from" inputmode="numeric" pattern="[0-9]*" value="${r.from}">~<input class="irow-to r-to" inputmode="numeric" pattern="[0-9]*" value="${r.to}">세
+        <input class="irow-amt r-amt" inputmode="numeric" pattern="[0-9]*" value="${r.amt.toLocaleString('ko-KR')}">원/월
       </div>`;
     d.querySelector('.r-on').addEventListener('change',e=>{r.on=e.target.checked;d.classList.toggle('off',!r.on);schedule()});
     d.querySelector('.r-label').addEventListener('input',e=>{r.label=e.target.value});
