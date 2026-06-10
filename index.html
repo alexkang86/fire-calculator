@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>한국형 FIRE 계산기 — 몬테카를로</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0e1014; --card:#171a21; --card2:#1e222b; --line:#2a2f3a;
+    --text:#e8ebf1; --muted:#9aa4b2; --accent:#3b82f6; --green:#22c55e;
+    --red:#ef4444; --amber:#f59e0b; --violet:#8b5cf6;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+  .wrap{max-width:1180px;margin:0 auto;padding:26px 18px 70px}
+  header h1{font-size:24px;margin:0 0 4px}
+  header p{color:var(--muted);margin:0 0 6px;font-size:14px}
+  .badge{display:inline-block;font-size:11px;color:var(--violet);border:1px solid var(--violet);border-radius:20px;padding:2px 10px;margin-bottom:20px}
+  .grid{display:grid;grid-template-columns:360px 1fr;gap:18px;align-items:start}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card h2{font-size:13px;margin:0 0 4px;color:var(--muted);font-weight:700;letter-spacing:.4px;text-transform:uppercase}
+  .sec{border-top:1px solid var(--line);margin:16px -18px 14px;padding:14px 18px 0}
+  .sec:first-of-type{border-top:none;margin-top:0;padding-top:0}
+  .sec .note{font-size:11px;color:#6b7480;margin:0 0 12px}
+  .field{margin-bottom:13px;transition:opacity .15s}
+  .field label{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--muted);margin-bottom:5px}
+  .field .hint{color:#6b7480;font-size:11px}
+  .lbl-chk{display:flex;align-items:center;gap:7px}
+  .lbl-chk input{width:15px;height:15px;accent-color:var(--green);cursor:pointer;margin:0;flex:none}
+  .field.off{opacity:.38}
+  .field.off .input-row input{pointer-events:none}
+  .field.off .lbl-chk input{pointer-events:auto}
+  .input-row{position:relative}
+  .input-row input{width:100%;background:var(--card2);border:1px solid var(--line);border-radius:9px;padding:10px 36px 10px 11px;color:var(--text);font-size:14.5px;outline:none;transition:border-color .15s}
+  .input-row input:focus{border-color:var(--accent)}
+  .input-row .suffix{position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:12.5px;pointer-events:none}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+  .presets button{flex:1;min-width:70px;background:var(--card2);border:1px solid var(--line);color:var(--muted);font-size:11.5px;padding:6px 4px;border-radius:8px;cursor:pointer}
+  .presets button:hover{border-color:var(--accent);color:var(--text)}
+  .verdict{border-radius:14px;padding:20px 22px;margin-bottom:16px;border:1px solid var(--line)}
+  .verdict.ok{background:rgba(34,197,94,.10);border-color:rgba(34,197,94,.4)}
+  .verdict.warn{background:rgba(245,158,11,.10);border-color:rgba(245,158,11,.4)}
+  .verdict.bad{background:rgba(239,68,68,.10);border-color:rgba(239,68,68,.4)}
+  .verdict .big{font-size:26px;font-weight:800;margin:2px 0 4px}
+  .verdict .lbl{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .verdict .desc{font-size:13.5px;color:var(--muted);margin-top:8px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:16px}
+  @media(max-width:760px){.stats{grid-template-columns:1fr 1fr}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 14px}
+  .stat .k{font-size:11.5px;color:var(--muted);margin-bottom:6px}
+  .stat .v{font-size:19px;font-weight:700}
+  .stat .v.green{color:var(--green)} .stat .v.red{color:var(--red)} .stat .v.amber{color:var(--amber)}
+  .stat .sub{font-size:11px;color:var(--muted);margin-top:3px}
+  .chart-box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:16px}
+  .chart-box h3{font-size:13px;margin:0 0 4px;color:var(--text)}
+  .chart-box .cap{font-size:11.5px;color:var(--muted);margin:0 0 10px}
+  .meth{font-size:12px;color:var(--muted);line-height:1.7}
+  .meth b{color:var(--text)}
+  .meth ul{margin:6px 0;padding-left:18px}
+  details summary{cursor:pointer;color:var(--accent);font-size:13px;margin-bottom:8px}
+  .run-note{font-size:11px;color:#6b7480;margin-top:6px}
+  .applied{font-size:11px;color:var(--muted);margin-bottom:14px}
+  .applied b{color:var(--green)}
+  .applied .x{color:#6b7480;text-decoration:line-through}
+  .irow{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:9px 10px;margin-bottom:8px}
+  .irow.off{opacity:.4}
+  .irow-top{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+  .irow-top input[type=checkbox]{width:15px;height:15px;accent-color:var(--green);cursor:pointer;flex:none;margin:0}
+  .irow-label{flex:1;background:transparent;border:none;border-bottom:1px dashed var(--line);color:var(--text);font-size:13px;padding:2px 0;outline:none}
+  .irow-del{background:none;border:none;color:#6b7480;font-size:17px;cursor:pointer;line-height:1;padding:0 2px}
+  .irow-del:hover{color:var(--red)}
+  .irow-bot{display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--muted)}
+  .irow-bot input{background:var(--card);border:1px solid var(--line);border-radius:7px;color:var(--text);font-size:12.5px;padding:6px 6px;outline:none;text-align:center}
+  .irow-from,.irow-to{width:42px}
+  .irow-amt{flex:1;text-align:right!important}
+  .addbtn{width:100%;background:var(--card2);border:1px dashed var(--line);color:var(--muted);font-size:12.5px;padding:9px;border-radius:9px;cursor:pointer;margin-bottom:4px}
+  .addbtn:hover{border-color:var(--accent);color:var(--text)}
+  /* ───── 모바일 ───── */
+  @media(max-width:560px){
+    .wrap{padding:16px 12px 50px}
+    header h1{font-size:20px}
+    header p{font-size:13px}
+    .grid{gap:14px}
+    .card{padding:15px;border-radius:12px}
+    .sec{margin:14px -15px 12px;padding:12px 15px 0}
+    .stats{grid-template-columns:1fr 1fr;gap:8px}
+    .stat{padding:11px 12px}
+    .stat .v{font-size:17px}
+    .verdict{padding:16px 18px}
+    .verdict .big{font-size:23px}
+    .verdict .desc{font-size:13px}
+    .chart-box{padding:13px 13px}
+    /* 입력 글자 16px↑ 유지 → iOS 자동 확대 방지 */
+    .input-row input{font-size:16px}
+    .irow-bot input{font-size:15px}
+    .irow-label{font-size:14px}
+    .two{gap:8px}
+    .presets button{min-width:0}
+    .applied{font-size:11.5px;line-height:1.9}
+  }
+  @media(max-width:380px){
+    .stats{grid-template-columns:1fr}
+    .irow-from,.irow-to{width:38px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🔥 한국형 FIRE 계산기</h1>
+    <p>몬테카를로 시뮬레이션으로 <b>경제적 자유 달성 가능성</b>을 확률로 계산합니다. 각 항목의 <b>체크박스</b>로 반영/미반영을 직접 켜고 끌 수 있습니다. 모든 금액은 <b>현재 가치(실질)</b> 기준.</p>
+    <span class="badge">Monte-Carlo · 수익률순서위험 · 한국 세금·건보·국민연금 · 항목별 ON/OFF</span>
+  </header>
+
+  <div class="grid">
+    <!-- ───────── 입력 ───────── -->
+    <div class="card">
+      <div class="sec">
+        <h2>나의 현재 상황</h2>
+        <p class="note">현재 나이·은퇴 나이·보유자산은 계산의 뼈대라 항상 반영됩니다.</p>
+        <div class="two">
+          <div class="field"><label>현재 나이</label><div class="input-row"><input id="age" value="35"><span class="suffix">세</span></div></div>
+          <div class="field"><label>목표 은퇴 나이</label><div class="input-row"><input id="retireAge" value="50"><span class="suffix">세</span></div></div>
+        </div>
+        <div class="field"><label>현재 투자자산</label><div class="input-row"><input id="current" value="150,000,000"><span class="suffix">원</span></div></div>
+      </div>
+
+      <div class="sec">
+        <h2>소득·저축 구간 (본인 + 배우자)</h2>
+        <p class="note">유동적인 수입을 시기별로 나눠 넣으세요. 사람마다·기간마다 다른 월 저축액을 등록할 수 있고, 체크 해제 시 그 소득원은 제외됩니다.</p>
+        <div id="incomeRows"></div>
+        <button class="addbtn" id="addRow">＋ 소득원 추가</button>
+        <div class="field" data-toggle="saveGrowth" style="margin-top:12px">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="saveGrowth" checked>연 저축액 증가율</span><span class="hint">소득상승</span></label>
+          <div class="input-row"><input id="saveGrowth" value="2.0"><span class="suffix">%</span></div>
+        </div>
+        <div class="field" data-toggle="incomeVol" style="margin-bottom:4px">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="incomeVol" checked>소득 변동성 (유동적 수입)</span><span class="hint">±, 매년 랜덤</span></label>
+          <div class="input-row"><input id="incomeVol" value="20"><span class="suffix">%</span></div>
+        </div>
+        <div class="run-note">변동성 20% = 어떤 해는 저축이 20%↑, 어떤 해는 20%↓ 식으로 매년 흔들리는 불확실성을 시뮬레이션에 반영. 예측 가능한 변화(배우자 퇴직 등)는 위 구간으로, 예측 불가한 등락은 이 변동성으로.</div>
+      </div>
+
+      <div class="sec">
+        <h2>은퇴 후 지출 (현재가치)</h2>
+        <div class="field"><label>은퇴 후 월 생활비</label><div class="input-row"><input id="spend" value="3,000,000"><span class="suffix">원</span></div></div>
+        <div class="field"><label>기대수명(계획 종료 나이)</label><div class="input-row"><input id="endAge" value="95"><span class="suffix">세</span></div></div>
+      </div>
+
+      <div class="sec">
+        <h2>시장 가정 (실질, 물가 차감 후)</h2>
+        <div class="presets">
+          <button data-preset="conserv">보수적</button>
+          <button data-preset="balanced">균형</button>
+          <button data-preset="aggressive">공격적</button>
+        </div>
+        <div class="field"><label>기대수익률 <span class="hint">연,실질</span></label><div class="input-row"><input id="ret" value="4.5"><span class="suffix">%</span></div></div>
+        <div class="field" data-toggle="vol">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="vol" checked>변동성(수익률 순서 위험)</span><span class="hint">끄면 결정론</span></label>
+          <div class="input-row"><input id="vol" value="15"><span class="suffix">%</span></div>
+        </div>
+        <div class="field" data-toggle="infl">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="infl" checked>물가상승률</span><span class="hint">표기용</span></label>
+          <div class="input-row"><input id="infl" value="2.0"><span class="suffix">%</span></div>
+        </div>
+        <div class="run-note">기본값=글로벌주식 80/채권 20의 장기 실질 기대치. 변동성을 끄면 '평균만 맞으면 된다'는 비현실적 낙관 시나리오가 됩니다.</div>
+      </div>
+
+      <div class="sec">
+        <h2>한국 제도 반영</h2>
+        <p class="note">각 체크박스로 반영 여부를 직접 선택하세요.</p>
+        <div class="field" data-toggle="health">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="health" checked>건강보험 지역가입자료</span><span class="hint">연,추정</span></label>
+          <div class="input-row"><input id="health" value="3,600,000"><span class="suffix">원</span></div>
+        </div>
+        <div class="field" data-toggle="pension">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="pension" checked>국민연금 월 수령액</span><span class="hint">물가연동</span></label>
+          <div class="input-row"><input id="pension" value="900,000"><span class="suffix">원</span></div>
+        </div>
+        <div class="field" data-toggle="pension2">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="pension2" checked>연금 수령 시작 나이</span></label>
+          <div class="input-row"><input id="pensionAge" value="65"><span class="suffix">세</span></div>
+        </div>
+        <div class="field" data-toggle="tax">
+          <label><span class="lbl-chk"><input type="checkbox" class="fchk" data-for="tax" checked>인출 시 실효세율</span><span class="hint">양도·배당·금융소득세</span></label>
+          <div class="input-row"><input id="taxRate" value="8.0"><span class="suffix">%</span></div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <h2>시뮬레이션 설정</h2>
+        <div class="two">
+          <div class="field"><label>목표 성공률</label><div class="input-row"><input id="target" value="90"><span class="suffix">%</span></div></div>
+          <div class="field"><label>반복 횟수</label><div class="input-row"><input id="trials" value="3000"><span class="suffix">회</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ───────── 결과 ───────── -->
+    <div>
+      <div class="verdict" id="verdict">
+        <div class="lbl">은퇴 계획 성공 확률</div>
+        <div class="big" id="v-prob">계산 중…</div>
+        <div class="desc" id="v-desc"></div>
+      </div>
+
+      <div class="applied" id="applied"></div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">필요 은퇴자금 (FIRE Number)</div><div class="v" id="r-number">-</div><div class="sub" id="r-number-sub">목표 성공률 기준</div></div>
+        <div class="stat"><div class="k">은퇴 시점 예상자산 (중앙값)</div><div class="v green" id="r-atretire">-</div><div class="sub" id="r-atretire-sub">-</div></div>
+        <div class="stat"><div class="k">가장 빠른 은퇴 가능 나이</div><div class="v amber" id="r-earliest">-</div><div class="sub" id="r-earliest-sub">목표 성공률 충족</div></div>
+        <div class="stat"><div class="k">은퇴 후 연 순인출액</div><div class="v" id="r-withdraw">-</div><div class="sub" id="r-withdraw-sub">세금·건보·연금 반영</div></div>
+      </div>
+
+      <div class="chart-box">
+        <h3>자산 경로 시뮬레이션 (실질 가치)</h3>
+        <p class="cap">수천 개 시나리오의 분포. 진한 선=중앙값(50%), 띠=상·하위 구간. 띠가 0에 닿으면 그 시점에 파산하는 경로가 존재.</p>
+        <canvas id="fan" height="150"></canvas>
+      </div>
+
+      <div class="chart-box">
+        <h3>은퇴 나이별 성공률</h3>
+        <p class="cap">언제 은퇴하면 안전한가. 가로 점선=목표 성공률.</p>
+        <canvas id="byage" height="120"></canvas>
+      </div>
+
+      <div class="card">
+        <details open>
+          <summary>📐 계산 방법론 — 왜 이 방식이 가장 정확한가</summary>
+          <div class="meth">
+            <p><b>1. 단순 4% 룰을 쓰지 않습니다.</b> 4% 룰(Bengen 1994 · Trinity Study)은 미국 주식·30년 기준 평균치라, 40~50년을 버텨야 하는 조기은퇴엔 위험합니다. Wade Pfau의 국제 연구에 따르면 한국처럼 변동성 큰 시장은 역사적 안전인출률이 4%보다 낮았습니다.</p>
+            <p><b>2. 진짜 위험은 '수익률 순서'.</b> 평균이 같아도 은퇴 초반에 폭락이 오면 자산이 회복 전에 고갈됩니다(sequence-of-returns risk). 이를 잡으려면 평균이 아니라 <b>수천 개의 무작위 경로</b>를 돌려야 합니다. (변동성 체크를 끄면 이 위험이 무시됩니다.)</p>
+            <p><b>3. 몬테카를로 시뮬레이션.</b> 매년 수익률을 기대값·변동성을 가진 분포에서 무작위 추출해 <span id="m-trials">3,000</span>개 인생 경로를 시뮬레이션하고, <b>자산이 0이 되지 않고 기대수명까지 버틴 비율</b>을 성공률로 보고합니다.</p>
+            <p><b>4. 한국 경제 반영(각 항목 ON/OFF 가능):</b> 건강보험 지역가입자료 · 금융소득종합과세/양도세(인출 실효세율) · 국민연금(65세~ 물가연동) · 실질(물가차감) 계산.</p>
+            <p class="run-note">⚠️ 교육용 추산이며 투자·세무 자문이 아닙니다. 항목을 켜고 끄며 여러 시나리오를 비교하세요.</p>
+          </div>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- 유틸 ---------- */
+const eok = n=>{
+  const a=Math.abs(n);
+  if(a>=1e8) return (n/1e8).toFixed(a>=1e9?1:2).replace(/\.?0+$/,'')+'억';
+  if(a>=1e4) return Math.round(n/1e4).toLocaleString('ko-KR')+'만';
+  return Math.round(n).toLocaleString('ko-KR')+'원';
+};
+const rawNum = id=>parseFloat(String(document.getElementById(id).value).replace(/,/g,''))||0;
+const isOn = key=>{const c=document.querySelector(`.fchk[data-for="${key}"]`);return !c||c.checked};
+
+/* 콤마 입력 */
+function commafy(el){el.addEventListener('input',()=>{const raw=el.value.replace(/[^\d]/g,'');el.value=raw?parseInt(raw,10).toLocaleString('ko-KR'):'';schedule();});}
+['current','spend','health','pension'].forEach(id=>commafy(document.getElementById(id)));
+['age','retireAge','saveGrowth','endAge','ret','vol','infl','incomeVol','pensionAge','taxRate','target','trials']
+  .forEach(id=>document.getElementById(id).addEventListener('input',schedule));
+
+/* ---------- 소득원 구간 관리 ---------- */
+let incomeRows=[
+  {label:'본인',  from:35, to:50, amt:2000000, on:true},
+  {label:'배우자',from:35, to:50, amt:1500000, on:true},
+];
+function renderIncomeRows(){
+  const box=document.getElementById('incomeRows');
+  box.innerHTML='';
+  incomeRows.forEach((r,i)=>{
+    const d=document.createElement('div');
+    d.className='irow'+(r.on?'':' off');
+    d.innerHTML=`
+      <div class="irow-top">
+        <input type="checkbox" class="r-on" ${r.on?'checked':''}>
+        <input class="irow-label r-label" value="${r.label}">
+        <button class="irow-del" title="삭제">×</button>
+      </div>
+      <div class="irow-bot">
+        <input class="irow-from r-from" value="${r.from}">~<input class="irow-to r-to" value="${r.to}">세
+        <input class="irow-amt r-amt" value="${r.amt.toLocaleString('ko-KR')}">원/월
+      </div>`;
+    d.querySelector('.r-on').addEventListener('change',e=>{r.on=e.target.checked;d.classList.toggle('off',!r.on);schedule()});
+    d.querySelector('.r-label').addEventListener('input',e=>{r.label=e.target.value});
+    d.querySelector('.r-from').addEventListener('input',e=>{r.from=parseInt(e.target.value)||0;schedule()});
+    d.querySelector('.r-to').addEventListener('input',e=>{r.to=parseInt(e.target.value)||0;schedule()});
+    const amt=d.querySelector('.r-amt');
+    amt.addEventListener('input',e=>{const raw=e.target.value.replace(/[^\d]/g,'');r.amt=parseInt(raw)||0;e.target.value=raw?r.amt.toLocaleString('ko-KR'):'';schedule()});
+    d.querySelector('.irow-del').addEventListener('click',()=>{incomeRows.splice(i,1);renderIncomeRows();schedule()});
+    box.appendChild(d);
+  });
+}
+document.getElementById('addRow').addEventListener('click',()=>{
+  incomeRows.push({label:'추가 소득',from:35,to:50,amt:1000000,on:true});
+  renderIncomeRows();schedule();
+});
+renderIncomeRows();
+
+/* 항목별 체크박스: 반영/미반영 토글 */
+document.querySelectorAll('.fchk').forEach(chk=>{
+  const field=document.querySelector(`.field[data-toggle="${chk.dataset.for}"]`);
+  const sync=()=>field.classList.toggle('off',!chk.checked);
+  chk.addEventListener('change',()=>{sync();schedule()});
+  sync();
+});
+
+/* 시장 프리셋 */
+const PRESETS={
+  conserv:{ret:'3.0',vol:'12',label:'보수적'},
+  balanced:{ret:'4.5',vol:'15',label:'균형'},
+  aggressive:{ret:'6.0',vol:'18',label:'공격적'},
+};
+document.querySelectorAll('.presets button').forEach(b=>{
+  b.addEventListener('click',()=>{
+    const p=PRESETS[b.dataset.preset];
+    document.getElementById('ret').value=p.ret;
+    document.getElementById('vol').value=p.vol;
+    schedule();
+  });
+});
+
+/* 시드 고정 PRNG */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gaussFactory(seed){
+  const rnd=mulberry32(seed);let spare=null;
+  return function(){
+    if(spare!==null){const s=spare;spare=null;return s}
+    let u,v,s;do{u=rnd()*2-1;v=rnd()*2-1;s=u*u+v*v}while(s>=1||s===0);
+    const m=Math.sqrt(-2*Math.log(s)/s);spare=v*m;return u*m;
+  };
+}
+
+/* ---------- 시뮬레이션 ---------- */
+function simulatePath(p, retireAge, gauss){
+  const mu=p.ret, sig=p.vol;
+  let bal=p.current, alive=true;
+  const path=[];
+  for(let age=p.age; age<=p.endAge; age++){
+    if(age<retireAge){
+      // 해당 나이에 활성인 소득원 합산 (연 저축액)
+      let save=0;
+      for(const r of p.income){ if(age>=r.from && age<r.to) save+=r.amt*12; }
+      // 소득 증가율 (현재 나이 기준 복리)
+      save*=Math.pow(1+p.saveGrowth, age-p.age);
+      // 소득 변동성: 매년 랜덤 등락 (음수 방지)
+      if(p.incomeVol>0) save*=Math.max(0, 1+p.incomeVol*gauss());
+      bal+=save;
+    }else{
+      let need=p.spendY + p.health;
+      if(age>=p.pensionAge) need-=p.pension*12;
+      need=Math.max(0,need);
+      const gross=p.taxRate>0?need/(1-p.taxRate):need;
+      bal-=gross;
+    }
+    if(bal<=0){for(let a2=age;a2<=p.endAge;a2++)path.push(0);alive=false;break;}
+    const r=sig>0 ? mu+sig*gauss() : mu;
+    bal*=(1+r); if(bal<0)bal=0;
+    path.push(bal);
+  }
+  return {success:alive && bal>0, path};
+}
+
+function runMC(p, retireAge, trials, seed){
+  const gauss=gaussFactory(seed);
+  const len=p.endAge-p.age+1;
+  const cols=Array.from({length:len},()=>[]);
+  let succ=0;
+  for(let i=0;i<trials;i++){
+    const {success,path}=simulatePath(p,retireAge,gauss);
+    if(success)succ++;
+    for(let j=0;j<len;j++)cols[j].push(path[j]!==undefined?path[j]:0);
+  }
+  const pct=q=>cols.map(c=>{const s=[...c].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.max(0,Math.floor(q*s.length)))]});
+  return {prob:succ/trials,p10:pct(.10),p25:pct(.25),p50:pct(.50),p75:pct(.75),p90:pct(.90)};
+}
+
+/* ---------- 메인 ---------- */
+let fanChart, ageChart, timer;
+function schedule(){clearTimeout(timer);timer=setTimeout(calc,180)}
+
+function readParams(){
+  return {
+    age:Math.round(rawNum('age')),
+    retireAge:Math.round(rawNum('retireAge')),
+    endAge:Math.round(rawNum('endAge')),
+    current:rawNum('current'),
+    income:incomeRows.filter(r=>r.on && r.amt>0 && r.to>r.from),
+    saveGrowth:isOn('saveGrowth')?rawNum('saveGrowth')/100:0,
+    incomeVol:isOn('incomeVol')?rawNum('incomeVol')/100:0,
+    spendY:rawNum('spend')*12,
+    ret:rawNum('ret')/100,
+    vol:isOn('vol')?rawNum('vol')/100:0,
+    infl:isOn('infl')?rawNum('infl')/100:0,
+    health:isOn('health')?rawNum('health'):0,
+    pension:isOn('pension')?rawNum('pension'):0,
+    pensionAge:isOn('pension')?Math.round(rawNum('pensionAge')):999,
+    taxRate:isOn('tax')?Math.min(.6,rawNum('taxRate')/100):0,
+    target:rawNum('target')/100,
+    trials:Math.max(500,Math.min(8000,Math.round(rawNum('trials')))),
+  };
+}
+
+function calc(){
+  const p=readParams();
+  if(p.retireAge<p.age)p.retireAge=p.age;
+  if(p.endAge<=p.retireAge)p.endAge=p.retireAge+1;
+  document.getElementById('m-trials').textContent=p.trials.toLocaleString('ko-KR');
+
+  const SEED=12345;
+  const main=runMC(p,p.retireAge,p.trials,SEED);
+
+  const scanTrials=Math.min(p.trials,1500);
+  const agesArr=[],probs=[];let earliest=null;
+  for(let ra=p.age;ra<=Math.min(70,p.endAge-1);ra++){
+    const r=runMC(p,ra,scanTrials,SEED);
+    agesArr.push(ra);probs.push(+(r.prob*100).toFixed(1));
+    if(earliest===null && r.prob>=p.target)earliest=ra;
+  }
+
+  const retIdx=p.retireAge-p.age;
+  const atRetire=main.p50[retIdx]||0;
+  let need=p.spendY+p.health;
+  const grossWithdraw=p.taxRate>0?need/(1-p.taxRate):need;
+  const fireNumber=solveFireNumber(p,SEED,scanTrials);
+
+  const prob=main.prob, probPct=(prob*100).toFixed(1)+'%';
+  const v=document.getElementById('verdict');
+  document.getElementById('v-prob').textContent=probPct;
+  v.classList.remove('ok','warn','bad');
+  let desc;
+  if(prob>=p.target){v.classList.add('ok');desc=`🎉 목표 성공률(${(p.target*100).toFixed(0)}%)을 충족합니다. ${p.retireAge}세 은퇴 시 ${p.endAge}세까지 자산이 버틸 확률이 ${probPct}입니다.`;}
+  else if(prob>=p.target-0.15){v.classList.add('warn');desc=`⚠️ 목표에 다소 미달(${probPct}). 은퇴를 ${earliest?earliest+'세로':'조금'} 늦추거나 지출을 줄이면 안전권입니다.`;}
+  else{v.classList.add('bad');desc=`🚨 고갈 위험이 큽니다(${probPct}). 은퇴 나이·지출·저축 가정을 조정하세요.`;}
+  document.getElementById('v-desc').textContent=desc;
+
+  document.getElementById('r-number').textContent=eok(fireNumber);
+  document.getElementById('r-number-sub').textContent=`${(p.target*100).toFixed(0)}% 성공 · ${p.retireAge}세 은퇴 기준`;
+  document.getElementById('r-atretire').textContent=eok(atRetire);
+  document.getElementById('r-atretire-sub').textContent=`${p.retireAge}세 · 필요액의 ${fireNumber>0?Math.round(atRetire/fireNumber*100):0}%`;
+  document.getElementById('r-earliest').textContent=earliest?earliest+'세':'70세+';
+  document.getElementById('r-earliest-sub').textContent=earliest?`${earliest-p.age}년 후`:'현 가정으론 어려움';
+  document.getElementById('r-withdraw').textContent=eok(grossWithdraw);
+  document.getElementById('r-withdraw-sub').textContent=`월 ${eok(grossWithdraw/12)} (세전인출)`;
+
+  renderApplied();
+  drawFan(p,main);
+  drawByAge(agesArr,probs,p.target,p.retireAge);
+}
+
+/* 반영/미반영 요약 배지 */
+function renderApplied(){
+  const items=[
+    ['saveGrowth','저축증가'],['incomeVol','소득변동'],['vol','시장변동성'],['infl','물가'],
+    ['health','건보료'],['pension','국민연금'],['tax','세금'],
+  ];
+  document.getElementById('applied').innerHTML='반영: '+items.map(([k,label])=>
+    isOn(k)?`<b>${label}✓</b>`:`<span class="x">${label}✕</span>`).join(' · ');
+}
+
+function solveFireNumber(p,seed,trials){
+  const sub=Object.assign({},p,{age:p.retireAge});
+  const probWith=start=>runMC(Object.assign({},sub,{current:start,income:[]}),p.retireAge,trials,seed).prob;
+  let lo=0,hi=Math.max(1e8,p.spendY*60),guard=0;
+  while(probWith(hi)<p.target && guard++<8)hi*=1.6;
+  for(let i=0;i<22;i++){const mid=(lo+hi)/2;if(probWith(mid)>=p.target)hi=mid;else lo=mid;}
+  return hi;
+}
+
+/* ---------- 차트 ---------- */
+const tickFmt=v=>v>=1e8?(v/1e8).toFixed(0)+'억':v>=1e4?Math.round(v/1e4)+'만':v;
+function drawFan(p,m){
+  const labels=[];for(let x=p.age;x<=p.endAge;x++)labels.push(x+'세');
+  const data={labels,datasets:[
+    {label:'상위10%',data:m.p90,borderColor:'rgba(34,197,94,.35)',pointRadius:0,borderWidth:1,fill:false,tension:.2},
+    {label:'상위25%',data:m.p75,borderColor:'transparent',backgroundColor:'rgba(34,197,94,.10)',pointRadius:0,fill:'-1',tension:.2},
+    {label:'중앙값',data:m.p50,borderColor:'#22c55e',backgroundColor:'rgba(34,197,94,.10)',pointRadius:0,borderWidth:2.5,fill:'-1',tension:.2},
+    {label:'하위25%',data:m.p25,borderColor:'transparent',backgroundColor:'rgba(34,197,94,.10)',pointRadius:0,fill:'-1',tension:.2},
+    {label:'하위10%',data:m.p10,borderColor:'rgba(239,68,68,.45)',backgroundColor:'rgba(239,68,68,.08)',pointRadius:0,borderWidth:1,fill:'-1',tension:.2},
+  ]};
+  const retLine={id:'retLine',afterDraw(c){const x=c.scales.x.getPixelForValue(p.retireAge-p.age);const{top,bottom}=c.chartArea,ctx=c.ctx;ctx.save();ctx.strokeStyle='rgba(245,158,11,.7)';ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();ctx.fillStyle='#f59e0b';ctx.font='11px sans-serif';ctx.fillText('은퇴 '+p.retireAge+'세',x+4,top+12);ctx.restore()}};
+  const opts={responsive:true,interaction:{mode:'index',intersect:false},plugins:{
+    legend:{labels:{color:'#9aa4b2',boxWidth:12,filter:i=>['중앙값','상위10%','하위10%'].includes(i.text)}},
+    tooltip:{callbacks:{label:c=>c.dataset.label+': '+eok(c.parsed.y)}}},
+    scales:{x:{ticks:{color:'#9aa4b2',maxTicksLimit:12},grid:{color:'#222'}},
+            y:{ticks:{color:'#9aa4b2',callback:tickFmt},grid:{color:'#222'},beginAtZero:true}}};
+  if(fanChart){fanChart.data=data;fanChart.options=opts;fanChart.config.plugins=[retLine];fanChart.update()}
+  else fanChart=new Chart(document.getElementById('fan'),{type:'line',data,options:opts,plugins:[retLine]});
+}
+function drawByAge(agesArr,probs,target,retireAge){
+  const data={labels:agesArr.map(a=>a+'세'),datasets:[{label:'성공률',data:probs,borderColor:'#3b82f6',backgroundColor:'rgba(59,130,246,.12)',fill:true,tension:.25,pointRadius:2,
+    segment:{borderColor:ctx=>ctx.p1.parsed.y>=target*100?'#22c55e':'#ef4444'}}]};
+  const tline={id:'tline',afterDraw(c){const y=c.scales.y.getPixelForValue(target*100);const{left,right}=c.chartArea,ctx=c.ctx;ctx.save();ctx.strokeStyle='rgba(255,255,255,.35)';ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillStyle='#9aa4b2';ctx.font='11px sans-serif';ctx.fillText('목표 '+(target*100).toFixed(0)+'%',left+4,y-4);ctx.restore()}};
+  const opts={responsive:true,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>'성공률 '+c.parsed.y+'%'}}},
+    scales:{x:{ticks:{color:'#9aa4b2',maxTicksLimit:14},grid:{color:'#222'}},
+            y:{min:0,max:100,ticks:{color:'#9aa4b2',callback:v=>v+'%'},grid:{color:'#222'}}}};
+  if(ageChart){ageChart.data=data;ageChart.options=opts;ageChart.config.plugins=[tline];ageChart.update()}
+  else ageChart=new Chart(document.getElementById('byage'),{type:'line',data,options:opts,plugins:[tline]});
+}
+
+calc();
+</script>
+</body>
+</html>
