@@ -78,6 +78,10 @@
   .irow-amt{flex:1;text-align:right!important}
   .addbtn{width:100%;background:var(--card2);border:1px dashed var(--line);color:var(--muted);font-size:12.5px;padding:9px;border-radius:9px;cursor:pointer;margin-bottom:4px}
   .addbtn:hover{border-color:var(--accent);color:var(--text)}
+  .calcbtn{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:50;background:var(--accent);color:#fff;border:none;border-radius:30px;padding:14px 36px;font-size:15.5px;font-weight:700;cursor:pointer;box-shadow:0 6px 22px rgba(0,0,0,.5);transition:background .15s,opacity .15s;white-space:nowrap}
+  .calcbtn.dirty{background:var(--amber);color:#1a1a1a}
+  .calcbtn:disabled{opacity:.65;cursor:wait}
+  body{padding-bottom:70px}
   /* ───── 모바일 ───── */
   @media(max-width:560px){
     .wrap{padding:16px 12px 50px}
@@ -244,6 +248,8 @@
   </div>
 </div>
 
+<button id="calcBtn" class="calcbtn">🧮 계산하기</button>
+
 <script>
 /* ---------- 유틸 ---------- */
 const eok = n=>{
@@ -374,20 +380,72 @@ function simulatePath(p, retireAge, gauss){
 function runMC(p, retireAge, trials, seed){
   const gauss=gaussFactory(seed);
   const len=p.endAge-p.age+1;
-  const cols=Array.from({length:len},()=>[]);
+  const cols=Array.from({length:len},()=>new Float64Array(trials));
   let succ=0;
   for(let i=0;i<trials;i++){
     const {success,path}=simulatePath(p,retireAge,gauss);
     if(success)succ++;
-    for(let j=0;j<len;j++)cols[j].push(path[j]!==undefined?path[j]:0);
+    for(let j=0;j<len;j++)cols[j][i]=path[j]||0;
   }
-  const pct=q=>cols.map(c=>{const s=[...c].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.max(0,Math.floor(q*s.length)))]});
-  return {prob:succ/trials,p10:pct(.10),p25:pct(.25),p50:pct(.50),p75:pct(.75),p90:pct(.90)};
+  // 열마다 1회만 정렬해 5개 분위수를 한꺼번에 추출
+  const qs=[.10,.25,.50,.75,.90];
+  const res=qs.map(()=>new Array(len));
+  for(let j=0;j<len;j++){
+    cols[j].sort();
+    for(let k=0;k<5;k++)res[k][j]=cols[j][Math.min(trials-1,Math.floor(qs[k]*trials))];
+  }
+  return {prob:succ/trials,p10:res[0],p25:res[1],p50:res[2],p75:res[3],p90:res[4]};
+}
+
+/* 성공률만 필요한 경우의 고속 경로 (배열 저장·정렬 없음) — 나이 스캔·필요자금 역산용 */
+function runProb(p, retireAge, trials, seed){
+  const gauss=gaussFactory(seed), mu=p.ret, sig=p.vol;
+  let succ=0;
+  for(let i=0;i<trials;i++){
+    let bal=p.current, alive=true;
+    for(let age=p.age; age<=p.endAge; age++){
+      if(age<retireAge){
+        let save=0;
+        for(const r of p.income){ if(age>=r.from && age<r.to) save+=r.amt*12; }
+        if(save>0){
+          save*=Math.pow(1+p.saveGrowth, age-p.age);
+          if(p.incomeVol>0) save*=Math.max(0, 1+p.incomeVol*gauss());
+          bal+=save;
+        }
+      }else{
+        let need=p.spendY+p.health;
+        if(age>=p.pensionAge) need-=p.pension*12;
+        if(need>0) bal-=p.taxRate>0?need/(1-p.taxRate):need;
+      }
+      if(bal<=0){alive=false;break;}
+      bal*=(1+(sig>0?mu+sig*gauss():mu));
+    }
+    if(alive)succ++;
+  }
+  return succ/trials;
 }
 
 /* ---------- 메인 ---------- */
-let fanChart, ageChart, timer;
-function schedule(){clearTimeout(timer);timer=setTimeout(calc,180)}
+let fanChart, ageChart;
+/* 입력 변경 시: 즉시 계산하지 않고 버튼만 '변경됨' 상태로 표시 */
+const calcBtn=document.getElementById('calcBtn');
+function schedule(){
+  calcBtn.classList.add('dirty');
+  calcBtn.textContent='🧮 다시 계산하기';
+}
+calcBtn.addEventListener('click',()=>{
+  calcBtn.disabled=true;
+  calcBtn.textContent='⏳ 계산 중…';
+  // 버튼 텍스트가 먼저 그려지도록 다음 프레임에 실행
+  setTimeout(()=>{
+    const t0=performance.now();
+    calc();
+    const ms=Math.round(performance.now()-t0);
+    calcBtn.disabled=false;
+    calcBtn.classList.remove('dirty');
+    calcBtn.textContent=`🧮 계산하기 (${ms<1000?ms+'ms':(ms/1000).toFixed(1)+'s'})`;
+  },30);
+});
 
 function readParams(){
   return {
@@ -420,12 +478,12 @@ function calc(){
   const SEED=12345;
   const main=runMC(p,p.retireAge,p.trials,SEED);
 
-  const scanTrials=Math.min(p.trials,1500);
+  const scanTrials=Math.min(p.trials,800);
   const agesArr=[],probs=[];let earliest=null;
   for(let ra=p.age;ra<=Math.min(70,p.endAge-1);ra++){
-    const r=runMC(p,ra,scanTrials,SEED);
-    agesArr.push(ra);probs.push(+(r.prob*100).toFixed(1));
-    if(earliest===null && r.prob>=p.target)earliest=ra;
+    const prob=runProb(p,ra,scanTrials,SEED);
+    agesArr.push(ra);probs.push(+(prob*100).toFixed(1));
+    if(earliest===null && prob>=p.target)earliest=ra;
   }
 
   const retIdx=p.retireAge-p.age;
@@ -470,10 +528,10 @@ function renderApplied(){
 
 function solveFireNumber(p,seed,trials){
   const sub=Object.assign({},p,{age:p.retireAge});
-  const probWith=start=>runMC(Object.assign({},sub,{current:start,income:[]}),p.retireAge,trials,seed).prob;
+  const probWith=start=>runProb(Object.assign({},sub,{current:start,income:[]}),p.retireAge,trials,seed);
   let lo=0,hi=Math.max(1e8,p.spendY*60),guard=0;
   while(probWith(hi)<p.target && guard++<8)hi*=1.6;
-  for(let i=0;i<22;i++){const mid=(lo+hi)/2;if(probWith(mid)>=p.target)hi=mid;else lo=mid;}
+  for(let i=0;i<16;i++){const mid=(lo+hi)/2;if(probWith(mid)>=p.target)hi=mid;else lo=mid;}
   return hi;
 }
 
